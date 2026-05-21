@@ -1,19 +1,20 @@
 from fastapi import FastAPI
 from routes import base,data,nlp
-from motor.motor_asyncio import AsyncIOMotorClient
 from helpers.config import Settings
 from stores.llm.LLMProviderFactory import LLMProviderFactory
 from stores.vectordb.VectorDBFactory import VectorDBFactory
 from stores.llm.templates.template_parser import TemplateParser
+from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
+from sqlalchemy.orm import sessionmaker
 
 app = FastAPI()
 
 
 async def startup_span():
     settings = Settings()
-    app.mongo_conn = AsyncIOMotorClient(settings.MONGODB_URI)
-    app.db_client = app.mongo_conn[settings.MONGODB_DATABASE]
-
+    postgres_conn = f"postgresql+asyncpg://{settings.POSTGRES_USERNAME}:{settings.POSTGRES_PASSWORD}@{settings.POSTGRES_HOSTNAME}:{settings.POSTGRES_PORT}/{settings.POSTGRES_MAIN_DATABASE}"
+    app.db_engine = create_async_engine(postgres_conn)
+    app.db_client = sessionmaker(app.db_engine, class_=AsyncSession, expire_on_commit=False)
     llm_provider_factory = LLMProviderFactory(settings)
     vectordb_factory = VectorDBFactory(settings)
 
@@ -33,7 +34,7 @@ async def startup_span():
                                          default_language=settings.DEFAULT_LANG)
 
 async def shutdown_span():
-    await app.mongo_conn.close()
+    app.db_engine.dispose()
     app.vectordb_client.disconnect()
 
 

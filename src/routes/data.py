@@ -22,7 +22,7 @@ data_router = APIRouter(
 
 
 @data_router.post("/upload/{project_id}")
-async def upload_data(request: Request, project_id: str, file:UploadFile, # Request is added to access app
+async def upload_data(request: Request, project_id: int, file:UploadFile, # Request is added to access app
                        app_settings: Settings = Depends(get_settings)):
     
     project_model = await ProjectModel.create_instance(db_client=request.app.db_client)
@@ -67,7 +67,7 @@ async def upload_data(request: Request, project_id: str, file:UploadFile, # Requ
 
 
 @data_router.post("/process/{project_id}")
-async def process(request: Request, project_id: str, process_request: ProcessRequest):
+async def process(request: Request, project_id: int, process_request: ProcessRequest):
 
     do_reset = process_request.do_reset
 
