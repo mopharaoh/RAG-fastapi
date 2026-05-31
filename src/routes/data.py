@@ -10,6 +10,7 @@ from models.ChunkModel import ChunkModel
 from models.AssetModel import AssetModel
 from models.db_schemes import DataChunk, Asset
 from models.enums.AssetTypeEnum import AssetTypeEnum
+from controllers import NLPController
 import aiofiles
 import logging
 
@@ -62,7 +63,7 @@ async def upload_data(request: Request, project_id: int, file:UploadFile, # Requ
 
     return JSONResponse(status_code=status.HTTP_200_OK,
                         content={"message": ResponseSignal.FILE_UPLOAD_SUCCESS.value
-                                 , "file_id": str(asset_record.asset_name),})
+                                 , "file_id": str(asset_record.id),})
 
 
 
@@ -76,6 +77,14 @@ async def process(request: Request, project_id: int, process_request: ProcessReq
     
     process_controller = ProcessController(project_id=project_id)
     asset_model = await AssetModel.create_instance(db_client=request.app.db_client)
+
+    nlp_controller = NLPController(
+        vectordb_client=request.app.vectordb_client,
+        generation_client=request.app.generation_client,
+        embedding_client=request.app.embedding_client,
+        template_parser=request.app.template_parser,
+        
+    )
 
     project_files_ids = {}
     if process_request.file_id:
@@ -107,7 +116,11 @@ async def process(request: Request, project_id: int, process_request: ProcessReq
     no_of_files = 0
 
     chunk_model = await ChunkModel.create_instance(db_client=request.app.db_client)
+    
     if do_reset == 1:
+        collection_name = nlp_controller.create_collection_name(project_id=project.id)
+        _ = await request.app.vectordb_client.delete_collection(collection_name=collection_name)
+        
         _ = await chunk_model.delete_chunks_by_project_id(project_id=project.id)
             
     for asset_id , file_id in project_files_ids.items():

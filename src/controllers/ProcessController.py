@@ -4,7 +4,15 @@ from langchain_community.document_loaders import TextLoader
 from langchain_community.document_loaders import PyMuPDFLoader
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from models import ProcessingEnum
+from typing import List
+from dataclasses import dataclass
 import os
+
+@dataclass
+class DoucmentChunk:
+    page_content: List[str]
+    metadata: dict
+
 class ProcessController(BaseController):
 
     def __init__(self, project_id: str):
@@ -50,4 +58,35 @@ class ProcessController(BaseController):
             file_content_text,
             metadatas=file_content_metadata
         )
+
+        # chunks = self.process_simple_spliter(
+        #     texts=file_content_text,
+        #     metadatas=file_content_metadata,
+        #     chunk_size=chunk_size,
+        # )
+
+        return chunks
+    
+    def process_simple_spliter(self, text: List[str], chunk_size: int, spliter: str = "\n"):
+        
+        full_text = " ".join(text)
+
+        lines = [ line for line in full_text.split(spliter) if len(line.strip()) > 1]
+        chunks = []
+        current_chunk = ""
+
+        for line in lines:
+            current_chunk += line + spliter
+            if len(current_chunk) >= chunk_size:
+                chunks.append(DoucmentChunk(text=current_chunk.strip(), metadata={}))
+                current_chunk = ""
+
+        if len(current_chunk) >= chunk_size:
+                chunks.append(DoucmentChunk(page_content=current_chunk.strip(), metadata={}))
+                current_chunk = ""
+
+        if len(current_chunk) > 0:
+                chunks.append(DoucmentChunk(page_content=current_chunk.strip(), metadata={}))
+                current_chunk = ""
+
         return chunks
