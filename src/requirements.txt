@@ -96,3 +96,9 @@ uvicorn==0.33.0
 xxhash==3.7.0
 yarl==1.15.2
 zstandard==0.25.0
+celery
+redis
+kombu
+billiard
+vine
+flower
