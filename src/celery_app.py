@@ -12,7 +12,10 @@ celery_app = Celery(
     "minirag",
     broker=settings.CELERY_BROKER_URL,
     backend=settings.CELERY_RESULT_BACKEND,
-    include = ["tasks.file_processing"]
+    include = ["tasks.file_processing",
+               "tasks.data_indexing",
+               "tasks.process_workflow",
+               "tasks.maintenance"]
 )
 
 async def get_setup_utils():
@@ -58,7 +61,19 @@ celery_app.conf.update(
     worker_cancel_long_running_tasks_on_connection_loss=True,
     task_routes={
         "tasks.file_processing.process_project_file": {"queue": "file_processing_queue"},
-    }
+        "tasks.data_indexing.index_data_content": {"queue": "data_indexing"},
+        "tasks.process_workflow.process_and_push_task": {"queue": "file_processing_queue"},
+        "tasks.maintenance.clean_celery_execution_table": {"queue": "default"},
+    },
+
+    beat_schedule={
+        'cleanup-old-task-records':{
+            'task':"tasks.maintenance.clean_celery_execution_table",
+            'schedule':86400,
+            'args':()
+        }
+    },
+    timezone='UTC'
 
 )
 

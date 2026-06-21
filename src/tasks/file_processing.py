@@ -9,7 +9,7 @@ from models.enums.AssetTypeEnum import AssetTypeEnum
 from controllers import NLPController, ProcessController
 import logging
 import asyncio
-
+from utils.Idempotency_manager import IdempotencyManager
 logger = logging.getLogger(__name__)
 
 @celery_app.task(name="tasks.file_processing.process_project_file", bind=True,
@@ -20,14 +20,59 @@ def process_project_file(self,project_id: int,
                          file_id: int, chunk_size: int, 
                          overlap_size: int ,do_reset: int):
     
-    asyncio.run(_process_project_file(self, project_id, file_id, chunk_size, overlap_size, do_reset))
+    return asyncio.run(_process_project_file(self, project_id, file_id, chunk_size, overlap_size, do_reset))
 
 async def _process_project_file(task_instance, project_id: int, 
                                 file_id: int, chunk_size: int, 
                                 overlap_size: int, do_reset: int):
     db_engine, vectordb_client = None, None
-    (db_engine, db_client, llm_provider_factory,vectordb_factory,generation_client, embedding_client,vectordb_client, template_parser) = await get_setup_utils()
     try:
+        (db_engine, db_client, llm_provider_factory,vectordb_factory,generation_client, embedding_client,vectordb_client, template_parser) = await get_setup_utils()
+        
+        idempotency_manager = IdempotencyManager(db_client,db_engine)
+        task_args = {
+            "project_id": project_id,
+            "file_id": file_id,
+            "chunk_size": chunk_size,
+            "overlap_size": overlap_size,
+            "do_reset": do_reset
+        }
+        
+        task_name = "tasks.file_processing.process_project_files"
+
+        settings = get_settings()
+
+        should_execute, existing_task = await idempotency_manager.should_execute_task(
+            task_name=task_name,
+            task_args=task_args,
+            celery_task_id=task_instance.request.id,
+            task_time_limit=settings.CELERY_TASK_TIME_LIMIT
+        )
+        if not should_execute:
+            logger.warning(f"can not handle the task | status: {existing_task.status}")
+            return existing_task.result
+        
+        task_record = None 
+        if existing_task:
+            await idempotency_manager.update_task_status(
+                execution_id=existing_task.execution_id,
+                status='PENDING'
+            )
+            task_record = existing_task
+        else:
+            task_record = await idempotency_manager.create_task_record(
+                task_name=task_name,
+                task_args=task_args,
+                celery_task_id=task_instance.request.id
+            )
+
+        await idempotency_manager.update_task_status(
+            execution_id=task_record.execution_id,
+            status="STARTED"
+        )
+
+
+
         project_model = await ProjectModel.create_instance(db_client=db_client)
         project = await project_model.get_prjoct_or_create_one(project_id=project_id)
         
@@ -53,6 +98,12 @@ async def _process_project_file(task_instance, project_id: int,
                     meta={"message": f"File with id {file_id} not found in the project"}
                 )
 
+                await idempotency_manager.update_task_status(
+                    execution_id=task_record.execution_id,
+                    status="FAILURE",
+                    result={"message": f"File with id {file_id} not found in the project"}
+                )
+
                 raise Exception(f"File with id {file_id} not found in the project")
             
             project_files_ids = {asset_record.id: asset_record.asset_name}
@@ -71,6 +122,11 @@ async def _process_project_file(task_instance, project_id: int,
                 state='FAILURE',
                 meta={"message": ResponseSignal.NO_FILES_TO_PROCESS.value}
             )
+            await idempotency_manager.update_task_status(
+                    execution_id=task_record.execution_id,
+                    status="FAILURE",
+                    result={"message": ResponseSignal.NO_FILES_TO_PROCESS.value}
+                )
             raise Exception(ResponseSignal.NO_FILES_TO_PROCESS.value)
         
         no_records = 0
@@ -121,11 +177,18 @@ async def _process_project_file(task_instance, project_id: int,
             meta={
                 "message": ResponseSignal.PROCESSING_SUCCESS.value
             })
+        await idempotency_manager.update_task_status(
+                    execution_id=task_record.execution_id,
+                    status="SUCCESS",
+                    result={"message": ResponseSignal.PROCESSING_SUCCESS.value}
+                )
         logger.warning("inserted chunks: %s, number of files processed: %s", no_records, no_of_files)
         return {
             "message": ResponseSignal.PROCESSING_SUCCESS.value,
-            "Inserted chunks": no_records,
-            "Number of files processed": no_of_files
+            "Inserted_chunks": no_records,
+            "Number_of_files_processed": no_of_files,
+            "project_id":project_id,
+            "do_reset":do_reset
         }
     except Exception as e:
         logger.error(f"Error processing project file: {str(e)}")

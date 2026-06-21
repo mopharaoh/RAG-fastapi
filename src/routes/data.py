@@ -14,6 +14,7 @@ from controllers import NLPController
 import aiofiles
 import logging
 from tasks.file_processing import process_project_file
+from tasks.process_workflow import process_and_push_task
 
 
 logger = logging.getLogger('uvicorn.error')
@@ -87,4 +88,25 @@ async def process(request: Request, project_id: int, process_request: ProcessReq
     return JSONResponse({
         "message": ResponseSignal.PROCESSING_SUCCESS.value,
         "task_id": task.id
+    })
+
+@data_router.post("/process-and-push/{project_id}")
+async def process_and_push(request: Request, project_id: int, process_request: ProcessRequest):
+
+    do_reset = process_request.do_reset
+    file_id = process_request.file_id
+    chunk_size = process_request.chunk_size
+    overlap_size = process_request.overlap_size
+
+
+   
+    workflow_task = process_and_push_task.delay(project_id=project_id,
+                                    file_id=file_id,
+                                     chunk_size=chunk_size, 
+                                     overlap_size=overlap_size,
+                                     do_reset=do_reset)
+        
+    return JSONResponse({
+        "message": ResponseSignal.PROCESS_AND_PUSH_WORKFLOW_READY.value,
+        "workflow_task_id": workflow_task.id
     })
