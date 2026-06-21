@@ -37,14 +37,13 @@ Install these locally before running the project:
 - RabbitMQ broker
 - Redis server
 - Optional: Qdrant if using `QDRANT` vector backend
-- Git (optional, for cloning the repo)
 
 ## Installation & Setup
 
 1. Clone the repository:
 
 ```bash
-git clone <repository-url>
+git clone <(https://github.com/mopharaoh/RAG-fastapi)>
 cd rag
 ```
 
