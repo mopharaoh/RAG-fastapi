@@ -7,8 +7,14 @@ from stores.llm.templates.template_parser import TemplateParser
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
 from sqlalchemy.orm import sessionmaker
 from utils.metrics import setup_metrics
+from utils.tracing import setup_tracing
+from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+
+setup_tracing("minirag-api")
 
 app = FastAPI()
+
+FastAPIInstrumentor.instrument_app(app)
 
 # Initialize Prometheus metrics
 setup_metrics(app)

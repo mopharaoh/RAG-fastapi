@@ -102,3 +102,8 @@ kombu
 billiard
 vine
 flower
+opentelemetry-api
+opentelemetry-sdk
+opentelemetry-instrumentation-fastapi
+opentelemetry-instrumentation-celery
+opentelemetry-exporter-otlp

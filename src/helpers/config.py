@@ -47,6 +47,8 @@ class Settings(BaseSettings):
     CELERY_TASK_ACKS_LATE: bool = True
     CELERY_WORKER_CONCURRENCY: int =2
     CELERY_FLOWER_PASSWORD: str = None
+
+    JAEGER_URL: str = None
     class Config:
         env_file = ".env"
 

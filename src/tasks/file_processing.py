@@ -10,6 +10,9 @@ from controllers import NLPController, ProcessController
 import logging
 import asyncio
 from utils.Idempotency_manager import IdempotencyManager
+from opentelemetry import trace
+
+tracer = trace.get_tracer(__name__)
 logger = logging.getLogger(__name__)
 
 @celery_app.task(name="tasks.file_processing.process_project_file", bind=True,
@@ -147,16 +150,23 @@ async def _process_project_file(task_instance, project_id: int,
             if file_content is None:
                 logger.error(f"Failed to load content for file_id: {file_id}")
                 continue
+                
+            with tracer.start_as_current_span("document_chunking") as span:
+                
+                span.set_attribute("chunk.size", chunk_size)
+                span.set_attribute("chunk.overlap", overlap_size)
+                span.set_attribute("file.id", file_id)
 
-            file_chunks = process_controller.process_file_content(
-                file_content=file_content,
-                file_id=file_id,
-                chunk_size=chunk_size,
-                chunk_overlap=overlap_size
-            )
-            if file_chunks is None or len(file_chunks) == 0:
-                    logger.error(f"No chunks for file id : {file_id}")
-                    pass
+                file_chunks = process_controller.process_file_content(
+                    file_content=file_content,
+                    file_id=file_id,
+                    chunk_size=chunk_size,
+                    chunk_overlap=overlap_size
+                )
+                if file_chunks is None or len(file_chunks) == 0:
+                        logger.error(f"No chunks for file id : {file_id}")
+                        span.set_attribute("chunk.total_generated", len(file_chunks))
+                        pass
                 
             file_chunks_records = [
                 DataChunk(

@@ -3,7 +3,9 @@ import logging
 from ..LLMEnums import CoHereEnums, DocumentTypeEnum
 import cohere
 from typing import List, Union
+from opentelemetry import trace
 
+tracer = trace.get_tracer(__name__)
 
 
 class CoHereProvider(LLMInterface):
@@ -51,17 +53,27 @@ class CoHereProvider(LLMInterface):
         max_output_tokens = max_output_tokens if max_output_tokens else self.default_generation_max_output_tokens
         temperature = temperature if temperature else self.default_generation_temperature
 
-        response = self.client.chat(
-            model=self.generation_model_id,
-            chat_history=chat_history,
-            message=self.construct_prompt(prompt),
-            temperature=temperature,
-            max_tokens=max_output_tokens
-        )
+        with tracer.start_as_current_span("llm_generation") as span:
+            span.set_attribute("llm.provider", "Cohere")
+            span.set_attribute("llm.model", self.generation_model_id)
 
-        if not response or not response.text:
-            self.logger.error("Error while generating text with Cohere") 
-        return response.text
+            response = self.client.chat(
+                    model=self.generation_model_id,
+                    chat_history=chat_history,
+                    message=self.construct_prompt(prompt),
+                    temperature=temperature,
+                    max_completion_tokens=max_output_tokens
+                    )
+
+            if not response or not response.text:
+                self.logger.error("Error while generating text with Cohere") 
+
+            if hasattr(response, 'usage') and response.usage:
+                span.set_attribute("llm.tokens.prompt", response.usage.prompt_tokens)
+                span.set_attribute("llm.tokens.completion", response.usage.completion_tokens)
+                span.set_attribute("llm.tokens.total", response.usage.total_tokens)
+                
+            return response.text
 
     def embed_text(self, text: Union[str, List[str]], document_type: str = None):
         if not self.client :
@@ -78,16 +90,30 @@ class CoHereProvider(LLMInterface):
         if document_type == DocumentTypeEnum.QUERY.value:
             input_type = CoHereEnums.QUERY.value
         
-        response = self.client.embed(
-            model = self.embedding_model_id,
-            texts= [self.process_text(t) for t in text],
-            input_type=input_type,
-            embedding_types=['float']
-        )
-        if not response or not response.embeddings or not response.embeddings.float:
-            self.logger.error("Error while embedding text with Cohere") 
-            return None
-        return [embedding for embedding in response.embeddings.float]
+        with tracer.start_as_current_span("llm_embedding") as span:
+
+            span.set_attribute("llm.provider", "Cohere")
+            span.set_attribute("llm.model", self.embedding_model_id)
+            span.set_attribute("embedding.input_texts_count", len(text))
+
+            response = self.client.embed(
+                model = self.embedding_model_id,
+                texts= [self.process_text(t) for t in text],
+                input_type=input_type,
+                embedding_types=['float']
+            )
+            if not response or not response.embeddings or not response.embeddings.float:
+                self.logger.error("Error while embedding text with Cohere") 
+                return None
+            
+            if hasattr(response, 'usage') and response.usage:
+                span.set_attribute("llm.tokens.prompt", response.usage.prompt_tokens)
+                span.set_attribute("llm.tokens.total", response.usage.total_tokens)
+            
+            if response.embeddings:
+                span.set_attribute("embedding.dimensions", len(response.embeddings.float))
+
+            return [embedding for embedding in response.embeddings.float]
     
     def construct_prompt(self, prompt: str, role: str):
 
